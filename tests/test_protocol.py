@@ -1,8 +1,7 @@
-"""Тесты protocol.py (участник №3)."""
 import json
 import unittest
 
-from tests import helpers  # noqa: F401  (настраивает sys.path)
+from tests import helpers
 import protocol
 from protocol import ProtocolError
 
@@ -21,7 +20,7 @@ class MessageBuilders(unittest.TestCase):
     def test_timestamp_is_iso(self):
         msg = protocol.make_ping("c1")
         from datetime import datetime
-        datetime.fromisoformat(msg["timestamp"])  # не должно падать
+        datetime.fromisoformat(msg["timestamp"])
 
 
 class Validation(unittest.TestCase):
@@ -110,13 +109,8 @@ class Serialization(unittest.TestCase):
             protocol.serialize({"type": "PING"})
 
 
-class KnownBugs(unittest.TestCase):
-    @unittest.expectedFailure
+class Regression(unittest.TestCase):
     def test_unhashable_type_gives_protocol_error(self):
-        """БАГ для участника №3: если "type" - список или объект,
-        validate() падает с TypeError вместо ProtocolError.
-        Починка: проверять isinstance(msg["type"], str) до `in VALID_TYPES`.
-        Когда починят - уберите декоратор expectedFailure."""
         raw = json.dumps({"type": [], "sender_id": "a", "payload": "",
                           "timestamp": "2026-01-01T00:00:00"})
         with self.assertRaises(ProtocolError):
