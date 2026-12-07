@@ -31,7 +31,6 @@ class History:
                     fcntl.flock(f, fcntl.LOCK_UN)
 
     def append(self, msg: dict) -> None:
-        """Сохранить сообщение в файл."""
         protocol.validate(msg)
         with self._locked("a") as f:
             f.write(json.dumps(msg, ensure_ascii=False) + "\n")
@@ -63,7 +62,6 @@ class History:
             shutil.move(self.path, self.path + ".corrupt")
         except OSError:
             pass
-
 
 
 def handle_chat_message(history: History, msg: dict) -> dict:
