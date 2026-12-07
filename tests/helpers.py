@@ -1,4 +1,3 @@
-"""Общие функции для тестов: поиск скриптов, запуск серверов и клиентов."""
 import json
 import os
 import select
@@ -8,14 +7,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Модули могут лежать и в корне, и в src/ - поддерживаем оба варианта
 for _folder in (ROOT, os.path.join(ROOT, "src")):
     if os.path.isdir(_folder) and _folder not in sys.path:
         sys.path.insert(0, _folder)
 
 
 def find_script(*names):
-    """Путь к первому найденному файлу (корень репозитория или src/)."""
     for folder in (ROOT, os.path.join(ROOT, "src")):
         for name in names:
             path = os.path.join(folder, name)
@@ -25,13 +22,10 @@ def find_script(*names):
 
 
 def server_script():
-    # "server (2).py" - имя, под которым файл сейчас лежит в репозитории
     return find_script("server.py", "server (2).py")
 
 
 def start_process(script, args, env=None):
-    """Запускает скрипт в фоне. stdin остаётся открытым, чтобы сервер
-    не получил EOF на вводе."""
     full_env = dict(os.environ)
     if env:
         full_env.update(env)
@@ -43,7 +37,6 @@ def start_process(script, args, env=None):
 
 
 def stop_process(proc):
-    """Останавливает процесс и возвращает всё, что он напечатал."""
     if proc.poll() is None:
         proc.terminate()
         try:
@@ -70,18 +63,16 @@ def wait_for_path(path, timeout=5.0):
 
 
 def run_client(script, client_id, commands, bus_dir, timeout=40):
-    """Запускает client.py, подаёт команды на stdin, возвращает вывод."""
-    env = dict(os.environ, PINGPONG_DIR=bus_dir)
+    env = dict(os.environ, PINGPONG_DIR=bus_dir, PYTHONIOENCODING="utf-8")
     result = subprocess.run(
         [sys.executable, script, client_id],
         input="\n".join(commands) + "\n",
-        capture_output=True, text=True, timeout=timeout, env=env,
+        capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=env,
     )
     return result.stdout + result.stderr
 
 
 def read_json_line(fd, timeout=5.0):
-    """Читает одну JSON-строку из неблокирующего FIFO-дескриптора."""
     buf = b""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and b"\n" not in buf:
