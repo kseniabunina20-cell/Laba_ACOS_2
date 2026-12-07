@@ -14,7 +14,7 @@ MAX_LINE_BYTES = 64 * 1024
 
 
 class ProtocolError(ValueError):
-    """Сообщение не соответствует протоколу."""
+    pass
 
 
 def now_iso() -> str:
@@ -50,7 +50,7 @@ def validate(msg) -> None:
     for field in REQUIRED_FIELDS:
         if field not in msg:
             raise ProtocolError(f"нет поля '{field}'")
-    if msg["type"] not in VALID_TYPES:
+    if not isinstance(msg["type"], str) or msg["type"] not in VALID_TYPES:
         raise ProtocolError(f"неизвестный тип сообщения: {msg['type']!r}")
     if not isinstance(msg["sender_id"], str) or not msg["sender_id"]:
         raise ProtocolError("sender_id должен быть непустой строкой")
@@ -69,7 +69,6 @@ def validate(msg) -> None:
 
 
 def serialize(msg) -> bytes:
-    """dict -> bytes (одна строка JSON + '\n')."""
     validate(msg)
     return (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
 
