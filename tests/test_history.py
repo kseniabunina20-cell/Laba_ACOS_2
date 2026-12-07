@@ -1,9 +1,8 @@
-"""Тесты history.py (участник №3)."""
 import os
 import tempfile
 import unittest
 
-from tests import helpers  # noqa: F401
+from tests import helpers
 import protocol
 from history import History, handle_chat_message, handle_get_history
 
@@ -59,7 +58,6 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.h.read_all(), [])
         self.assertTrue(os.path.exists(self.path + ".corrupt"))
         self.assertFalse(os.path.exists(self.path))
-        # после карантина историей снова можно пользоваться
         self.h.append(self.chat("новая жизнь"))
         self.assertEqual(len(self.h.read_all()), 1)
 
