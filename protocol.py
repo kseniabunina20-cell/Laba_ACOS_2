@@ -1,16 +1,19 @@
 import json
+import re
+import uuid
 from datetime import datetime, timezone
 
 PING = "PING"
 PONG = "PONG"
-CHAT_MESSAGE = "CHAT_MESSAGE"
-GET_HISTORY = "GET_HISTORY"
-HISTORY = "HISTORY"
-ERROR = "ERROR"
+BYE = "BYE"
 
-VALID_TYPES = {PING, PONG, CHAT_MESSAGE, GET_HISTORY, HISTORY, ERROR}
-REQUIRED_FIELDS = ("type", "sender_id", "payload", "timestamp")
-MAX_LINE_BYTES = 64 * 1024
+VALID_TYPES = {PING, PONG, BYE}
+STATUS_OK = "ok"
+STATUS_NOT_OK = "not ok"
+VALID_STATUSES = {STATUS_OK, STATUS_NOT_OK}
+
+ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
+MAX_LINE_BYTES = 4096
 
 
 class ProtocolError(ValueError):
@@ -21,56 +24,84 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def make_message(msg_type: str, sender_id: str, payload=""):
+def new_req_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def make_ping(client_id: str, server_id=None, req=None) -> dict:
     msg = {
-        "type": msg_type,
-        "sender_id": sender_id,
-        "payload": payload,
+        "type": PING,
+        "from": client_id,
+        "to": server_id,
+        "req": req if req is not None else new_req_id(),
         "timestamp": now_iso(),
     }
     validate(msg)
     return msg
 
 
-def make_ping(sender_id: str):
-    return make_message(PING, sender_id)
+def make_bye(client_id: str, server_id=None) -> dict:
+    msg = {"type": BYE, "from": client_id, "to": server_id, "timestamp": now_iso()}
+    validate(msg)
+    return msg
 
 
-def make_pong(sender_id: str, reply_to: str = ""):
-    return make_message(PONG, sender_id, reply_to)
+def make_pong(server_id: str, client_id: str, req=None, status: str = STATUS_OK) -> dict:
+    msg = {
+        "type": PONG,
+        "status": status,
+        "req": req,
+        "from": server_id,
+        "to": client_id,
+        "timestamp": now_iso(),
+    }
+    if status != STATUS_OK:
+        msg["reason"] = "busy"
+    validate(msg)
+    return msg
 
 
-def make_error(sender_id: str, text: str):
-    return make_message(ERROR, sender_id, text)
+def _check_id(value, name: str, allow_none: bool = False) -> None:
+    if value is None and allow_none:
+        return
+    if not isinstance(value, str) or not ID_PATTERN.fullmatch(value):
+        raise ProtocolError(
+            f"поле '{name}': латинские буквы, цифры, '_' и '-' (1–32 символа)"
+        )
 
 
 def validate(msg) -> None:
+    """Проверка структуры и типов. При ошибке — ProtocolError."""
     if not isinstance(msg, dict):
         raise ProtocolError("сообщение должно быть JSON-объектом")
-    for field in REQUIRED_FIELDS:
-        if field not in msg:
-            raise ProtocolError(f"нет поля '{field}'")
+    if "type" not in msg:
+        raise ProtocolError("нет поля 'type'")
     if not isinstance(msg["type"], str) or msg["type"] not in VALID_TYPES:
         raise ProtocolError(f"неизвестный тип сообщения: {msg['type']!r}")
-    if not isinstance(msg["sender_id"], str) or not msg["sender_id"]:
-        raise ProtocolError("sender_id должен быть непустой строкой")
-    if not isinstance(msg["timestamp"], str):
-        raise ProtocolError("timestamp должен быть строкой")
-    try:
-        datetime.fromisoformat(msg["timestamp"])
-    except ValueError:
-        raise ProtocolError("timestamp не в формате ISO 8601")
-    if msg["type"] == CHAT_MESSAGE and not (
-        isinstance(msg["payload"], str) and msg["payload"].strip()
-    ):
-        raise ProtocolError("CHAT_MESSAGE: payload должен быть непустой строкой")
-    if msg["type"] == HISTORY and not isinstance(msg["payload"], list):
-        raise ProtocolError("HISTORY: payload должен быть списком")
+
+    if "from" not in msg:
+        raise ProtocolError("нет поля 'from'")
+    _check_id(msg["from"], "from")
+    _check_id(msg.get("to"), "to", allow_none=(msg["type"] != PONG))
+
+    if "timestamp" in msg:
+        if not isinstance(msg["timestamp"], str):
+            raise ProtocolError("timestamp должен быть строкой")
+        try:
+            datetime.fromisoformat(msg["timestamp"])
+        except ValueError:
+            raise ProtocolError("timestamp не в формате ISO 8601")
+
+    if msg["type"] == PONG and msg.get("status") not in VALID_STATUSES:
+        raise ProtocolError("PONG: status должен быть 'ok' или 'not ok'")
 
 
-def serialize(msg) -> bytes:
+def serialize(msg: dict) -> bytes:
     validate(msg)
-    return (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
+    data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(data) > MAX_LINE_BYTES:
+        raise ProtocolError("сообщение слишком длинное")
+    return data
 
 
 def deserialize(data) -> dict:

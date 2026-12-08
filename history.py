@@ -3,8 +3,7 @@ import os
 import shutil
 from contextlib import contextmanager
 
-import protocol 
-from protocol import CHAT_MESSAGE, GET_HISTORY, HISTORY, make_message
+import protocol
 
 try:
     import fcntl
@@ -12,12 +11,14 @@ except ImportError:
     fcntl = None
 
 DEFAULT_PATH = "history.jsonl"
+SENT = "sent"
+RECEIVED = "received"
 
 
 class History:
     def __init__(self, path: str = DEFAULT_PATH):
         self.path = path
-        self.skipped = 0 
+        self.skipped = 0
 
     @contextmanager
     def _locked(self, mode):
@@ -30,12 +31,17 @@ class History:
                 if fcntl:
                     fcntl.flock(f, fcntl.LOCK_UN)
 
-    def append(self, msg: dict) -> None:
+    def append(self, msg: dict, direction: str = "") -> dict:
         protocol.validate(msg)
+        record = dict(msg)
+        record.setdefault("timestamp", protocol.now_iso())
+        if direction:
+            record["direction"] = direction
         with self._locked("a") as f:
-            f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
+        return record
 
     def read_all(self, limit: int = 0) -> list:
         self.skipped = 0
@@ -57,21 +63,14 @@ class History:
         return result[-limit:] if limit > 0 else result
 
     def _quarantine(self) -> None:
-
         try:
             shutil.move(self.path, self.path + ".corrupt")
         except OSError:
             pass
 
 
-def handle_chat_message(history: History, msg: dict) -> dict:
-    history.append(msg)
-    return make_message(CHAT_MESSAGE, "server", "сохранено")
-
-
-def handle_get_history(history: History, msg: dict) -> dict:
-    try:
-        limit = int(msg["payload"] or 0)
-    except (TypeError, ValueError):
-        limit = 0
-    return make_message(HISTORY, "server", history.read_all(limit))
+def format_entry(entry: dict) -> str:
+    arrow = {"sent": "->", "received": "<-"}.get(entry.get("direction"), "  ")
+    extra = f" status={entry['status']}" if "status" in entry else ""
+    return (f"{entry.get('timestamp', '?')} {arrow} {entry['type']} "
+            f"{entry['from']} -> {entry.get('to')}{extra}")
